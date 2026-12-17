@@ -4,6 +4,8 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>BLACKTHORN // Рассекреченный полевой архив</title>
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' fill='%23101012'/%3E%3Crect x='4' y='4' width='56' height='56' fill='none' stroke='%23c59b47' stroke-width='2.5'/%3E%3Ctext x='32' y='43' text-anchor='middle' fill='%23efe9dc' font-family='sans-serif' font-weight='700' font-size='28' letter-spacing='1'%3EBT%3C/text%3E%3C/svg%3E">
+
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Oswald:wght@500;600;700&family=PT+Serif:ital,wght@0,400;0,700;1,400&display=swap" rel="stylesheet">
@@ -141,6 +143,22 @@
                         <button class="btn-secondary-block" id="btn-toggle-redactions" type="button">
                             Снять гриф с пометок
                         </button>
+
+                        <div class="ambient-control-box">
+                            <div class="tool-group-label" style="display:flex;justify-content:space-between;align-items:center;">
+                                <span>Атмосфера главы</span>
+                                <span class="ambient-dot" id="ambient-dot"></span>
+                            </div>
+                            <button class="btn-secondary-block ambient-toggle-btn" id="btn-ambient-toggle" type="button">
+                                Включить звук главы
+                            </button>
+                            <div class="ambient-track-name" id="ambient-track-name">Люминесцентный свет</div>
+                            <div class="ambient-vol-row">
+                                <span class="ambient-vol-label">ГРОМК.</span>
+                                <input class="ambient-slider" id="ambient-volume" type="range" min="0" max="100" value="38" aria-label="Громкость фонового звука">
+                                <span class="ambient-vol-pct" id="ambient-vol-pct">38%</span>
+                            </div>
+                        </div>
                     </div>
                 </aside>
 
@@ -287,7 +305,7 @@
                         </div>
                         <div class="plate-canvas-wrap mode-archive" id="wrap-operative">
                             <img src="assets/operative.jpg" alt="Схема экипировки оперативника Blackthorn">
-                            <svg class="leader-svg" id="leader-operative" viewBox="0 0 100 100" preserveAspectRatio="none"></svg>
+                            <svg class="leader-svg" id="leader-operative" aria-hidden="true"></svg>
                             <div class="pins-layer" id="pins-operative"></div>
                         </div>
                     </div>
@@ -311,7 +329,7 @@
                         </div>
                         <div class="plate-canvas-wrap mode-archive" id="wrap-hk416d">
                             <img src="assets/hk416d.jpg" alt="Схема карабина HK416D">
-                            <svg class="leader-svg" id="leader-hk416d" viewBox="0 0 100 100" preserveAspectRatio="none"></svg>
+                            <svg class="leader-svg" id="leader-hk416d" aria-hidden="true"></svg>
                             <div class="pins-layer" id="pins-hk416d"></div>
                         </div>
                     </div>
@@ -376,6 +394,10 @@
             <img id="lightbox-img" src="" alt="Шеврон Blackthorn PMC">
         </div>
     </div>
+
+        <!-- Ambient Audio Tracks (clean ASCII filenames in assets/) -->
+    <audio id="audio-act1" src="assets/act1-fluorescent.mp3" loop preload="metadata"></audio>
+    <audio id="audio-act2" src="assets/act2-rain.mp3" loop preload="metadata"></audio>
 
     <script src="script.js"></script>
 </body>

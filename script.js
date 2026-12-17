@@ -736,7 +736,9 @@
         netPanX: 0,
         netPanY: 0,
         selectedPin: { operative: 1, hk416d: 2 },
-        activeTimelineIdx: 0
+        activeTimelineIdx: 0,
+        ambientEnabled: false,
+        ambientVolume: 0.38
     };
 
     // ----------------------------------------------------------------------
@@ -793,27 +795,42 @@
         noise.start(now);
     }
 
+    // Refined soft tactile UI click (muted low-mid dial / camera shutter transient)
     function playPaperClick() {
         const ctx = ensureAudio();
         if (!ctx) return;
         const now = ctx.currentTime;
-        const bufSize = Math.floor(ctx.sampleRate * 0.035);
+
+        const osc = ctx.createOscillator();
+        const oscGain = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(195, now);
+        osc.frequency.exponentialRampToValueAtTime(92, now + 0.022);
+        oscGain.gain.setValueAtTime(0.052, now);
+        oscGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.026);
+        osc.connect(oscGain);
+        oscGain.connect(ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.03);
+
+        const bufSize = Math.floor(ctx.sampleRate * 0.02);
         const buf = ctx.createBuffer(1, bufSize, ctx.sampleRate);
         const data = buf.getChannelData(0);
         for (let i = 0; i < bufSize; i++) {
-            data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufSize * 0.3));
+            data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufSize * 0.22));
         }
         const noise = ctx.createBufferSource();
         noise.buffer = buf;
         const filter = ctx.createBiquadFilter();
-        filter.type = 'highpass';
-        filter.frequency.value = 1400;
-        const gain = ctx.createGain();
-        gain.gain.setValueAtTime(0.08, now);
-        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.035);
+        filter.type = 'bandpass';
+        filter.frequency.value = 560;
+        filter.Q.value = 1.6;
+        const nGain = ctx.createGain();
+        nGain.gain.setValueAtTime(0.032, now);
+        nGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.02);
         noise.connect(filter);
-        filter.connect(gain);
-        gain.connect(ctx.destination);
+        filter.connect(nGain);
+        nGain.connect(ctx.destination);
         noise.start(now);
     }
 
@@ -824,14 +841,14 @@
         const osc = ctx.createOscillator();
         const gain = ctx.createGain();
         osc.type = 'sine';
-        osc.frequency.setValueAtTime(780, now);
-        osc.frequency.exponentialRampToValueAtTime(340, now + 0.045);
-        gain.gain.setValueAtTime(0.09, now);
-        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
+        osc.frequency.setValueAtTime(460, now);
+        osc.frequency.exponentialRampToValueAtTime(240, now + 0.024);
+        gain.gain.setValueAtTime(0.042, now);
+        gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.028);
         osc.connect(gain);
         gain.connect(ctx.destination);
         osc.start(now);
-        osc.stop(now + 0.055);
+        osc.stop(now + 0.032);
     }
 
     function playUnredact() {
@@ -839,16 +856,249 @@
         if (!ctx) return;
         const now = ctx.currentTime;
         const osc = ctx.createOscillator();
+        const filter = ctx.createBiquadFilter();
         const gain = ctx.createGain();
-        osc.type = 'square';
-        osc.frequency.setValueAtTime(220, now);
-        osc.frequency.exponentialRampToValueAtTime(420, now + 0.055);
-        gain.gain.setValueAtTime(0.045, now);
-        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.065);
-        osc.connect(gain);
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(230, now);
+        osc.frequency.exponentialRampToValueAtTime(340, now + 0.04);
+        filter.type = 'lowpass';
+        filter.frequency.value = 700;
+        gain.gain.setValueAtTime(0.038, now);
+        gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.048);
+        osc.connect(filter);
+        filter.connect(gain);
         gain.connect(ctx.destination);
         osc.start(now);
-        osc.stop(now + 0.07);
+        osc.stop(now + 0.052);
+    }
+
+    // ----------------------------------------------------------------------
+    // PER-ACT AMBIENT AUDIO ENGINE (Crossfade between MP3 & Web Audio)
+    // ----------------------------------------------------------------------
+    const AMBIENT_TRACKS = {
+        act1: { label: 'Люминесцентный свет (MP3)', type: 'mp3', elId: 'audio-act1', gainMul: 0.45 },
+        act2: { label: 'Дождь по стеклу авто (MP3)', type: 'mp3', elId: 'audio-act2', gainMul: 0.65 },
+        act3: { label: 'Зал брифинга (синтез)', type: 'synth_briefing', gainMul: 0.45 },
+        act4: { label: 'Кабина UH-60 (синтез)', type: 'synth_heli', gainMul: 0.55 }
+    };
+
+    let currentAmbientKey = null;
+    let synthNodes = null;
+    let mp3FadeTimers = {};
+
+    function fadeMp3(el, targetVol, ms = 550, pauseAtZero = false) {
+        if (!el) return;
+        const id = el.id;
+        if (mp3FadeTimers[id]) clearInterval(mp3FadeTimers[id]);
+        const startVol = el.volume || 0;
+        const steps = 16;
+        const stepMs = Math.max(16, Math.round(ms / steps));
+        let i = 0;
+        if (targetVol > 0 && el.paused) {
+            el.volume = 0;
+            el.play().catch(() => {});
+        }
+        mp3FadeTimers[id] = setInterval(() => {
+            i++;
+            const t = i / steps;
+            el.volume = Math.max(0, Math.min(1, startVol + (targetVol - startVol) * t));
+            if (i >= steps) {
+                clearInterval(mp3FadeTimers[id]);
+                mp3FadeTimers[id] = null;
+                if (pauseAtZero && targetVol === 0) {
+                    el.pause();
+                }
+            }
+        }, stepMs);
+    }
+
+    function stopSynthAmbient(fadeSec = 0.5) {
+        if (!synthNodes) return;
+        const nodes = synthNodes;
+        synthNodes = null;
+        try {
+            const now = nodes.ctx.currentTime;
+            nodes.masterGain.gain.cancelScheduledValues(now);
+            nodes.masterGain.gain.setValueAtTime(nodes.masterGain.gain.value, now);
+            nodes.masterGain.gain.linearRampToValueAtTime(0.0001, now + fadeSec);
+            setTimeout(() => {
+                nodes.stoppables.forEach(n => { try { n.stop(); } catch (_) {} });
+                try { nodes.masterGain.disconnect(); } catch (_) {}
+            }, Math.ceil(fadeSec * 1000) + 80);
+        } catch (_) {}
+    }
+
+    function makeLoopingNoiseBuffer(ctx, seconds, mode) {
+        const len = Math.floor(ctx.sampleRate * seconds);
+        const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+        const data = buf.getChannelData(0);
+        let last = 0;
+        for (let i = 0; i < len; i++) {
+            const white = Math.random() * 2 - 1;
+            if (mode === 'brown') {
+                last = (last + 0.025 * white) / 1.025;
+                data[i] = last * 3.0;
+            } else {
+                last = (last + 0.08 * white) / 1.08;
+                data[i] = last * 1.9;
+            }
+        }
+        return buf;
+    }
+
+    function startSynthBriefing(targetGain) {
+        const ctx = ensureAudio();
+        if (!ctx) return;
+        stopSynthAmbient(0.4);
+        const masterGain = ctx.createGain();
+        masterGain.gain.setValueAtTime(0.0001, ctx.currentTime);
+        masterGain.gain.linearRampToValueAtTime(Math.max(0.0001, targetGain), ctx.currentTime + 0.65);
+        masterGain.connect(ctx.destination);
+
+        const noise = ctx.createBufferSource();
+        noise.buffer = makeLoopingNoiseBuffer(ctx, 4, 'pink');
+        noise.loop = true;
+        const lp = ctx.createBiquadFilter();
+        lp.type = 'lowpass';
+        lp.frequency.value = 260;
+        const nGain = ctx.createGain();
+        nGain.gain.value = 0.24;
+        noise.connect(lp);
+        lp.connect(nGain);
+        nGain.connect(masterGain);
+
+        const drone = ctx.createOscillator();
+        drone.type = 'sine';
+        drone.frequency.value = 110;
+        const dGain = ctx.createGain();
+        dGain.gain.value = 0.025;
+        drone.connect(dGain);
+        dGain.connect(masterGain);
+
+        const lfo = ctx.createOscillator();
+        lfo.type = 'sine';
+        lfo.frequency.value = 0.14;
+        const lfoGain = ctx.createGain();
+        lfoGain.gain.value = 45;
+        lfo.connect(lfoGain);
+        lfoGain.connect(lp.frequency);
+
+        noise.start();
+        drone.start();
+        lfo.start();
+        synthNodes = { ctx, masterGain, stoppables: [noise, drone, lfo] };
+    }
+
+    function startSynthHeli(targetGain) {
+        const ctx = ensureAudio();
+        if (!ctx) return;
+        stopSynthAmbient(0.4);
+        const masterGain = ctx.createGain();
+        masterGain.gain.setValueAtTime(0.0001, ctx.currentTime);
+        masterGain.gain.linearRampToValueAtTime(Math.max(0.0001, targetGain), ctx.currentTime + 0.7);
+        masterGain.connect(ctx.destination);
+
+        const bed = ctx.createBufferSource();
+        bed.buffer = makeLoopingNoiseBuffer(ctx, 4, 'brown');
+        bed.loop = true;
+        const bedLp = ctx.createBiquadFilter();
+        bedLp.type = 'lowpass';
+        bedLp.frequency.value = 140;
+        const bedGain = ctx.createGain();
+        bedGain.gain.value = 0.55;
+        bed.connect(bedLp);
+        bedLp.connect(bedGain);
+
+        const rotorMod = ctx.createGain();
+        rotorMod.gain.value = 0.7;
+        const lfo = ctx.createOscillator();
+        lfo.type = 'sine';
+        lfo.frequency.value = 6.0;
+        const lfoDepth = ctx.createGain();
+        lfoDepth.gain.value = 0.28;
+        lfo.connect(lfoDepth);
+        lfoDepth.connect(rotorMod.gain);
+        bedGain.connect(rotorMod);
+        rotorMod.connect(masterGain);
+
+        const sub = ctx.createOscillator();
+        sub.type = 'triangle';
+        sub.frequency.value = 48;
+        const subLp = ctx.createBiquadFilter();
+        subLp.type = 'lowpass';
+        subLp.frequency.value = 85;
+        const subGain = ctx.createGain();
+        subGain.gain.value = 0.16;
+        sub.connect(subLp);
+        subLp.connect(subGain);
+        subGain.connect(masterGain);
+
+        bed.start();
+        sub.start();
+        lfo.start();
+        synthNodes = { ctx, masterGain, stoppables: [bed, sub, lfo] };
+    }
+
+    function stopAllAmbient(ms = 450) {
+        fadeMp3(document.getElementById('audio-act1'), 0, ms, true);
+        fadeMp3(document.getElementById('audio-act2'), 0, ms, true);
+        stopSynthAmbient(ms / 1000);
+        currentAmbientKey = null;
+    }
+
+    function syncAmbientUI() {
+        const ch = CHAPTERS[state.activeChapterIdx];
+        const meta = AMBIENT_TRACKS[ch?.id] || AMBIENT_TRACKS.act1;
+        const nameEl = document.getElementById('ambient-track-name');
+        const btnEl = document.getElementById('btn-ambient-toggle');
+        const dotEl = document.getElementById('ambient-dot');
+        const pctEl = document.getElementById('ambient-vol-pct');
+        const active = state.ambientEnabled && state.soundEnabled && state.activeSection === 'reader';
+        if (nameEl) nameEl.textContent = meta.label;
+        if (btnEl) {
+            btnEl.classList.toggle('active', state.ambientEnabled);
+            btnEl.textContent = state.ambientEnabled ? 'Выключить звук главы' : 'Включить звук главы';
+        }
+        if (dotEl) dotEl.classList.toggle('playing', active);
+        if (pctEl) pctEl.textContent = Math.round(state.ambientVolume * 100) + '%';
+    }
+
+    function updateAmbientPlayback() {
+        syncAmbientUI();
+        const ch = CHAPTERS[state.activeChapterIdx];
+        if (!ch) return;
+        const key = ch.id;
+        const shouldPlay = state.ambientEnabled && state.soundEnabled && state.activeSection === 'reader';
+        if (!shouldPlay) {
+            stopAllAmbient(420);
+            return;
+        }
+        const meta = AMBIENT_TRACKS[key];
+        const effVol = Math.max(0, Math.min(1, state.ambientVolume * (meta.gainMul || 0.5)));
+
+        ['act1', 'act2'].forEach(k => {
+            if (k !== key) {
+                fadeMp3(document.getElementById(AMBIENT_TRACKS[k].elId), 0, 520, true);
+            }
+        });
+
+        if (meta.type === 'mp3') {
+            stopSynthAmbient(0.5);
+            fadeMp3(document.getElementById(meta.elId), effVol, 550, false);
+        } else if (meta.type === 'synth_briefing') {
+            if (currentAmbientKey !== key) {
+                startSynthBriefing(effVol);
+            } else if (synthNodes) {
+                synthNodes.masterGain.gain.linearRampToValueAtTime(Math.max(0.0001, effVol), synthNodes.ctx.currentTime + 0.15);
+            }
+        } else if (meta.type === 'synth_heli') {
+            if (currentAmbientKey !== key) {
+                startSynthHeli(effVol);
+            } else if (synthNodes) {
+                synthNodes.masterGain.gain.linearRampToValueAtTime(Math.max(0.0001, effVol), synthNodes.ctx.currentTime + 0.15);
+            }
+        }
+        currentAmbientKey = key;
     }
 
     // ----------------------------------------------------------------------
@@ -920,7 +1170,30 @@
         document.getElementById('sound-icon').textContent = state.soundEnabled ? '🔊' : '🔇';
         document.getElementById('sound-label').textContent = state.soundEnabled ? 'Звук' : 'Без звука';
         if (state.soundEnabled) playPinTick();
+        updateAmbientPlayback();
     });
+
+    const btnAmbientToggle = document.getElementById('btn-ambient-toggle');
+    const ambientSlider = document.getElementById('ambient-volume');
+    if (btnAmbientToggle) {
+        btnAmbientToggle.addEventListener('click', () => {
+            state.ambientEnabled = !state.ambientEnabled;
+            if (state.ambientEnabled && !state.soundEnabled) {
+                state.soundEnabled = true;
+                btnSoundToggle.classList.add('active');
+                document.getElementById('sound-icon').textContent = '🔊';
+                document.getElementById('sound-label').textContent = 'Звук';
+            }
+            playPinTick();
+            updateAmbientPlayback();
+        });
+    }
+    if (ambientSlider) {
+        ambientSlider.addEventListener('input', (e) => {
+            state.ambientVolume = Math.max(0, Math.min(1, Number(e.target.value) / 100));
+            updateAmbientPlayback();
+        });
+    }
 
     function switchSection(sectionId) {
         if (!sectionId) return;
@@ -933,6 +1206,7 @@
             sec.classList.toggle('active', sec.id === 'section-' + sectionId);
         });
         window.scrollTo({ top: 0, behavior: 'smooth' });
+        updateAmbientPlayback();
         if (sectionId === 'reader') {
             setTimeout(updateReadingProgress, 120);
         }
@@ -1036,6 +1310,7 @@
         btnPrevChapter.disabled = state.activeChapterIdx === 0;
         btnNextChapter.disabled = state.activeChapterIdx === CHAPTERS.length - 1;
         updateReadingProgress();
+        updateAmbientPlayback();
     }
 
     btnPrevChapter.addEventListener('click', () => {
@@ -1591,23 +1866,58 @@
         const activeN = state.selectedPin[plateKey];
         const item = items.find(i => i.n === activeN);
         const svg = document.getElementById('leader-' + plateKey);
-        if (!svg || !item) return;
+        const wrap = document.getElementById('wrap-' + plateKey);
+        if (!svg || !wrap || !item) return;
 
+        const w = wrap.clientWidth;
+        const h = wrap.clientHeight;
+        if (!w || !h) return;
+
+        // Match SVG viewBox to exact rendered pixels — zero aspect distortion
+        svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
+        svg.setAttribute('width', String(w));
+        svg.setAttribute('height', String(h));
         svg.innerHTML = '';
-        // Animated leader line from pin center to anchor corner
-        const elbowX = item.ax;
-        const elbowY = item.y;
+
+        const px = (item.x / 100) * w;
+        const py = (item.y / 100) * h;
+        const ax = (item.ax / 100) * w;
+        const ay = (item.ay / 100) * h;
+
         const poly = svgEl('polyline', {
-            points: `${item.x},${item.y} ${elbowX},${elbowY} ${item.ax},${item.ay}`,
-            class: 'leader-line'
+            points: `${px.toFixed(1)},${py.toFixed(1)} ${ax.toFixed(1)},${py.toFixed(1)} ${ax.toFixed(1)},${ay.toFixed(1)}`,
+            class: 'leader-line',
+            'stroke-width': '1',
+            'stroke-dasharray': '4 3',
+            'vector-effect': 'non-scaling-stroke'
         });
         const dot = svgEl('circle', {
-            cx: item.ax, cy: item.ay, r: 1.15,
-            fill: '#c92a2a'
+            cx: ax.toFixed(1),
+            cy: ay.toFixed(1),
+            r: '3.2',
+            class: 'leader-anchor-dot'
         });
         svg.appendChild(poly);
         svg.appendChild(dot);
     }
+
+    function refreshAllLeaders() {
+        drawLeader('operative');
+        drawLeader('hk416d');
+    }
+
+    window.addEventListener('resize', refreshAllLeaders);
+    if (typeof ResizeObserver !== 'undefined') {
+        const ro = new ResizeObserver(() => refreshAllLeaders());
+        ['wrap-operative', 'wrap-hk416d'].forEach(id => {
+            const el = document.getElementById(id);
+            if (el) ro.observe(el);
+        });
+    }
+    ['operative', 'hk416d'].forEach(key => {
+        const img = document.querySelector(`#wrap-${key} img`);
+        if (img) img.addEventListener('load', () => drawLeader(key));
+    });
 
     function renderSchematicPlate(plateKey) {
         const items = SCHEMATICS[plateKey];

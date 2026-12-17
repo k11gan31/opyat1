@@ -1571,10 +1571,102 @@ input:focus-visible,
 
 .leader-line {
     stroke: var(--crimson);
-    stroke-width: 1.5;
+    stroke-width: 1px;
     stroke-dasharray: 4 3;
     fill: none;
-    opacity: 0.92;
+    opacity: 0.9;
+    vector-effect: non-scaling-stroke;
+    shape-rendering: geometricPrecision;
+}
+
+.leader-anchor-dot {
+    fill: var(--crimson);
+    opacity: 0.95;
+}
+
+/* Ambient Audio Controls inside Reader Sidebar */
+.ambient-control-box {
+    border-top: 1px solid var(--hairline);
+    padding-top: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.ambient-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--ink-dim);
+    transition: background var(--transition), box-shadow var(--transition);
+}
+
+.ambient-dot.playing {
+    background: var(--brass);
+    box-shadow: 0 0 8px var(--brass);
+}
+
+.ambient-toggle-btn.active {
+    color: var(--brass);
+    border-color: var(--brass-border);
+    background: var(--brass-soft);
+}
+
+.ambient-track-name {
+    font-family: var(--font-mono);
+    font-size: 0.62rem;
+    letter-spacing: 0.08em;
+    color: var(--ink-muted);
+    text-transform: uppercase;
+}
+
+.ambient-vol-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.ambient-vol-label,
+.ambient-vol-pct {
+    font-family: var(--font-mono);
+    font-size: 0.6rem;
+    letter-spacing: 0.08em;
+    color: var(--ink-dim);
+    min-width: 28px;
+}
+
+.ambient-vol-pct {
+    text-align: right;
+}
+
+.ambient-slider {
+    flex: 1;
+    -webkit-appearance: none;
+    appearance: none;
+    height: 2px;
+    background: var(--hairline-strong);
+    outline: none;
+    cursor: pointer;
+}
+
+.ambient-slider::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 11px;
+    height: 11px;
+    border-radius: 50%;
+    background: var(--brass);
+    border: 1px solid var(--bg-deep);
+    cursor: pointer;
+}
+
+.ambient-slider::-moz-range-thumb {
+    width: 11px;
+    height: 11px;
+    border-radius: 50%;
+    background: var(--brass);
+    border: 1px solid var(--bg-deep);
+    cursor: pointer;
 }
 
 .pins-layer {
